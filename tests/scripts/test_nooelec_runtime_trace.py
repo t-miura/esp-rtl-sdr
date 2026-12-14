@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FUNCTIONS = """ctrl_submit esp_rtl_sdr_get_tuner_gains esp_rtl_sdr_set_offset_tuning esp_rtl_sdr_get_offset_tuning_state apply_freq_correction_hz encode_r820_pll tuner_i2c_value_for_handle
 map_tuner_record_for_profile run_record run_records run_profile_demod_if_restore
 run_v3_direct_tune run_v3_enter_direct run_v3_tuner_reinit run_nooelec_gain_restore run_v3_leave_direct
-trace_e4000_start_state run_e4000_masked_write run_e4000_gain run_e4000_initialize_tuner run_init_table e4000_sample_rate_record_allowed run_fc0013_repeater_off run_fc0013_masked_write run_fc0013_initialize_tuner run_fc0013_gain run_fc0013_tune fc0013_sample_rate_record_allowed rtl_tuner_driver_for_profile run_e4000_set_zero_if run_e4000_tune run_tune run_profile_tune frontend_rf_hz apply_r820t2_gain_records apply_gain_records
+trace_e4000_start_state run_e4000_masked_write run_e4000_gain run_e4000_initialize_tuner run_init_table e4000_sample_rate_record_allowed run_fc0013_repeater_off run_fc0013_masked_write run_fc0013_initialize_tuner run_fc0013_gain run_fc0013_tune run_fc0013_close_cleanup fc0013_sample_rate_record_allowed rtl_tuner_driver_for_profile run_e4000_set_zero_if run_e4000_tune run_tune run_profile_tune frontend_rf_hz apply_r820t2_gain_records apply_gain_records
 apply_tuner_agc_auto_records apply_rtl_agc_records run_bandwidth_program""".split()
 
 
@@ -524,8 +524,13 @@ int main() {
     fc0013_registers[0x0e] = 0x63;
     wire.clear();
     CHECK(run_init_table(&h) == ESP_OK);
+    CHECK(wire.size() >= 10 && wire[0].value == 0x3000 && wire[0].index == 0x0210 && wire[0].data[0] == 0x20);
     CHECK(fc0013_registers[0x01] == 0x09 && fc0013_registers[0x07] == 0x2a && fc0013_registers[0x14] == 0x50 && fc0013_registers[0x15] == 0x01);
     CHECK(wire.size() >= 2 && wire[wire.size()-2].value == 0x2148 && wire.back().value == 0x2148 && wire.back().data[0] == 0 && wire.back().data[1] == 0);
+    // Close cleanup emits captured repeater ON/OFF + SYS_DEMOD_CTL=0x20.
+    wire.clear();
+    CHECK(run_fc0013_close_cleanup(&h) == ESP_OK);
+    CHECK(wire.size() == 5 && wire[0].value == 0x0120 && wire[0].data[0] == 0x18 && wire[2].value == 0x0120 && wire[2].data[0] == 0x10 && wire[4].value == 0x3000 && wire[4].index == 0x0210 && wire[4].data[0] == 0x20);
     // Query 23 manual gain steps.
     int fc_gains[32] = {}; size_t fc_gain_count = 0;
     CHECK(esp_rtl_sdr_get_tuner_gains(&h, fc_gains, 32, &fc_gain_count) == ESP_OK);

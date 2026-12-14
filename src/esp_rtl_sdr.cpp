@@ -1449,6 +1449,19 @@ static esp_err_t run_init_table(esp_rtl_sdr_handle *h)
         // Only the shared RTL2832U demodulator prefix is safe to reuse.
         // New tuner drivers own their tuner initialization; legacy profiles
         // continue through the existing, unchanged profile-specific table.
+        if (h->profile == RtlProfileId::Fc0013) {
+            // Power down RTL2832U ADC/demod (captured FC0013 close reg 0x3000=0x20)
+            // before kRtlInitTransfers writes 0x3000=0xe8 so restarts always cold-start
+            // the ADC/demod even after an unclean stop or tuner/demod wedge.
+            const RtlControlRecord demod_off{0x3000, 0x0210, 0x40, 1, {0x20, 0, 0, 0, 0, 0, 0, 0}};
+            const esp_err_t off_err = run_record(h, demod_off, false);
+            if (off_err != ESP_OK) {
+                ESP_LOGE(TAG, "%s demod power-down failed result=%s",
+                         driver->name, esp_rtl_sdr_err_to_name(off_err));
+                return off_err;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
         for (size_t i = 0; i < kDemodBringupRecordCount; ++i) {
             const esp_err_t e = run_record(h, kRtlInitTransfers[i], false);
             if (e != ESP_OK) {
@@ -2055,13 +2068,19 @@ static esp_err_t run_fc0013_tune(esp_rtl_sdr_handle *h, uint32_t frequency_hz)
         {tuner_address, 0x0610, 0x40, 2, {0x0eu, 0x00u, 0, 0, 0, 0, 0, 0}},
         {tuner_address, 0x0610, 0x40, 1, {0x0eu, 0, 0, 0, 0, 0, 0, 0}},
     };
-    for (const auto &rec : vco_cal) {
-        err = run_record(h, rec, false);
-        if (err != ESP_OK) return err;
-    }
     uint8_t vco_cal_read = 0;
-    err = ctrl_submit(h, 0xc0, 0, tuner_address, 0x0600, nullptr, 1, false, &vco_cal_read, 1);
-    if (err != ESP_OK) return err;
+    for (int cal_try = 0; cal_try < 2; ++cal_try) {
+        for (const auto &rec : vco_cal) {
+            err = run_record(h, rec, false);
+            if (err != ESP_OK) return err;
+        }
+        err = ctrl_submit(h, 0xc0, 0, tuner_address, 0x0600, nullptr, 1, false, &vco_cal_read, 1);
+        if (err != ESP_OK) return err;
+        if (!plan.vco_in_lock_range || (vco_cal_read != 0x7fu && vco_cal_read != 0x00u)) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
 
     err = run_fc0013_repeater_off(h);
     if (err != ESP_OK) return err;
@@ -2077,17 +2096,36 @@ static esp_err_t run_fc0013_tune(esp_rtl_sdr_handle *h, uint32_t frequency_hz)
     h->e4000_offset_applied_hz = offset.offset_hz;
     guard.committed = true;
 
-    if (!plan.vco_in_lock_range || vco_cal_read == 0x7fu) {
+    if (!plan.vco_in_lock_range || vco_cal_read == 0x7fu || vco_cal_read == 0x00u) {
         RTL_LOGW(h, "FC0013 RF=%u Hz VCO=%llu Hz cal=0x%02x outside observed lock window (VCO rail)",
                  static_cast<unsigned>(frequency_hz), static_cast<unsigned long long>(plan.vco_hz),
                  static_cast<unsigned>(vco_cal_read));
     }
-    RTL_LOGI(h, "FC0013 tune rf=%u corrected=%u multi=%u pm=%u am=%u r05=0x%02x r06=0x%02x cal=0x%02x",
+    RTL_LOGI(h, "FC0013 tune rf=%u corrected=%u multi=%u pm=%u am=%u r05=0x%02x r06=0x%02x cal=0x%02x mode=%s gain=%d",
              static_cast<unsigned>(frequency_hz), static_cast<unsigned>(corrected_hz),
              static_cast<unsigned>(plan.multi), static_cast<unsigned>(plan.reg02_pm),
              static_cast<unsigned>(plan.reg01_am), static_cast<unsigned>(plan.reg05),
-             static_cast<unsigned>(plan.reg06), static_cast<unsigned>(vco_cal_read));
+             static_cast<unsigned>(plan.reg06), static_cast<unsigned>(vco_cal_read),
+             h->tuner_auto_applied ? "AUTO" : "MANUAL", h->gain_tenth_db);
     return ESP_OK;
+}
+
+static esp_err_t run_fc0013_close_cleanup(esp_rtl_sdr_handle *h)
+{
+    /* Captured DS-DT308SV close sequence: repeater ON -> OFF, then SYS_DEMOD_CTL=0x20 (ADC/demod off). */
+    static constexpr RtlControlRecord kFc0013Close[] = {
+        {0x0120, 0x0011, 0x40, 1, {0x18, 0, 0, 0, 0, 0, 0, 0}},
+        {0x0120, 0x000a, 0xc0, 1, {0, 0, 0, 0, 0, 0, 0, 0}},
+        {0x0120, 0x0011, 0x40, 1, {0x10, 0, 0, 0, 0, 0, 0, 0}},
+        {0x0120, 0x000a, 0xc0, 1, {0, 0, 0, 0, 0, 0, 0, 0}},
+        {0x3000, 0x0210, 0x40, 1, {0x20, 0, 0, 0, 0, 0, 0, 0}},
+    };
+    esp_err_t err = ESP_OK;
+    for (const auto &rec : kFc0013Close) {
+        const esp_err_t e = run_record(h, rec, true);
+        if (err == ESP_OK && e != ESP_OK) err = e;
+    }
+    return err;
 }
 
 static bool fc0013_sample_rate_record_allowed(size_t index)
@@ -2590,6 +2628,10 @@ static void run_cleanup_best_effort(esp_rtl_sdr_handle *h, bool skip_bias)
     }
     if ((h->device_caps & ESP_RTL_SDR_CAP_BIAS_TEE) != 0 && !skip_bias) {
         (void)run_bias_gpio_records(h, false);
+    }
+    if (h->profile == RtlProfileId::Fc0013) {
+        (void)run_fc0013_close_cleanup(h);
+        return;
     }
     if (h->profile == RtlProfileId::BlogV3 || h->profile == RtlProfileId::BlogV4L) {
         return;
