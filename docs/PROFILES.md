@@ -20,7 +20,7 @@ Default until identified (and after detach): **`Unknown`** — never Blog V4.
 
 ## Quick reference — implemented receiver profiles
 
-All **five** names below are implemented profiles in the [current source registry](../private/rtl_profile.hpp). Physical verification is **model- and revision-specific**; “implemented” is not “calibrated on every board”.
+All **six** names below are implemented profiles in the [current source registry](../private/rtl_profile.hpp). Physical verification is **model- and revision-specific**; “implemented” is not “calibrated on every board”.
 
 | Device / tuner | Driver ID | Document | Dated evidence at a glance |
 |---|---|---|---|
@@ -29,10 +29,23 @@ All **five** names below are implemented profiles in the [current source registr
 | Blog V3 family / R820T2 or R860 | `blog_v3_r820t2` | **[V3/V3c engineering profile](BLOG_V3_PROFILE.md)** | **V3c** FM/RDS, Q-HF, Tab5 hotplug; earlier V3 revisions individually verify |
 | Nooelec NESDR SMArt V5 / R820 family | `nooelec_smart_v5_r820t2` | **[SMArt V5 engineering profile](NOOELEC_V5_PROFILE.md)** | Standalone Tab5 smoke, band/stream/hotplug, 7.074 MHz FT8 |
 | Nooelec XTR / Elonics E4000 | `e4000_experimental` (historical name) | **[E4000/XTR engineering profile](E4000_PROFILE.md)** | Tab5 FM/RDS, multi-rate IQ, offset and bounded lifecycle tests; RF/gain/long-soak gates remain |
+| Generic One-Seg / Fitipower FC0013 | `fc0013` | **[FC0013 engineering profile](FC0013_PROFILE.md)** | PC-captured (`0bda:2832` DS-DT308SV) & Tab5 hardware-tested (2026-12-14: probe, 2.4M/960k streaming, hot-retune, 23-step gain/AUTO, OTA signal); calibrated RF & long soak open |
 
 Per-model capabilities come from `esp_rtl_sdr_get_device_capabilities()`, **not** the library-wide capability union; the source registry is the authority. See [status terminology](STATUS_TERMINOLOGY.md), [v0.9.6 release](releases/v0.9.6.md), [full API](API_REFERENCE.md).
 
 ## Active profiles
+
+### `fc0013` (Fitipower FC0013; ZOX DS-DT308SV) — IMPLEMENTED; TAB5 HARDWARE-TESTED (2026-12-14)
+
+| Field | Value |
+|---|---|
+| Status | **Implemented; PC-captured, host-tested, and M5Stack Tab5 (`ESP32-P4`) hardware-tested** (2026-12-14: fail-closed probe, init, VHF/UHF VCO lock + hardware offset, async 23-step gain/AUTO, live hot-retunes, 70.9 MB zero-drop streaming, and live OTA signal in OrcSDR). Calibrated bench RF and long-soak acceptance remain open. |
+| USB | `0bda:2832` or ambiguous `0bda:2838` **only** after a completed FC0013 register-`0x00` ID read returning `0xA3`; never matched by descriptors alone |
+| Tuner | Fitipower FC0013 at seven-bit I2C address `0x63` (USB bridge encoded `wValue=0x00c6`) |
+| Clock / RF | 28.8 MHz crystal confirmed across 352 captured frequencies; `22–1766 MHz` excluding the unprogrammable `948.6–949.999 MHz` PLL gap (observed VCO lock `23.0–948.5 MHz` and `1102–1766 MHz`) |
+| Path | Shared RTL2832U demodulator and IQ streaming; FC0013-specific zero-IF tuning, 11-divider PLL, VHF tracking filter, and opt-in hardware offset tuning |
+| Caps | `STREAM`, `RETUNE`, `SYNC_READ`, `PASSPORT`, `GAIN` (23 captured nominal steps `-9.9..+19.7 dB`), `GAIN_AUTO`, `RTL_AGC`, `OFFSET_TUNING`. No `TUNER_BANDWIDTH`, `BIAS_TEE`, `DIRECT_SAMPLING`, or `HF_UPCONVERTER`. |
+| Evidence | First-party macOS XHC32 captures (5 sessions, >12,900 paired EP0 transfers, 0 unpaired), 351/352 exact C++ PLL check (1 single-LSB rounding diff at `473,142,857 Hz`), host CTest + wire-trace harness, ESP-IDF 5.5.4 `p4_serial_smoke` compile. See [FC0013 profile](FC0013_PROFILE.md) and [capture report](captures/fc0013_ds_dt308sv_2026-12-14/README.md). |
 
 ### `e4000_experimental` (internal ID; Nooelec XTR / E4000) — IMPLEMENTED; EXTENDED ACCEPTANCE OPEN
 

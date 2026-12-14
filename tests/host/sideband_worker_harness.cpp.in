@@ -18,7 +18,7 @@ using namespace rtl_control;
 constexpr auto F=Kind::Frequency,R=Kind::Rate,G=Kind::Gain,M=Kind::GainMode,B=Kind::Bias,A=Kind::RtlAgc,W=Kind::Bandwidth;
 struct esp_rtl_sdr_retune_timing_t { int64_t apply_started_us{},transfers_drained_us{},tuner_done_us{},frontend_done_us{},fifo_done_us{},resume_requested_us{}; bool combined_bandwidth{}; };
 struct MeasuredTunerBandwidthPlan {};
-enum class RtlProfileId { Other,E4000 };
+enum class RtlProfileId { Other,E4000,Fc0013 };
 struct esp_rtl_sdr_handle {
     Mailbox<std::mutex> control_mailbox;
     std::atomic<bool> streaming{true},device_gone{false},ep0_sideband_busy{false},ep_stall_recover{false},retune_busy{false};

@@ -1640,7 +1640,7 @@ Value-returning profile/capability queries instead use UNKNOWN/zero sentinels.
 
 | API / type | Inputs, output and limits |
 |---|---|
-| `esp_rtl_sdr_profile_t` | UNKNOWN, BLOG_V4, BLOG_V3, NOOELEC_SMART_V5, BLOG_V4L, E4000. A profile identifies implemented behavior, not a hardware qualification level. |
+| `esp_rtl_sdr_profile_t` | UNKNOWN, BLOG_V4, BLOG_V3, NOOELEC_SMART_V5, BLOG_V4L, E4000, FC0013. A profile identifies implemented behavior, not a hardware qualification level. |
 | `esp_rtl_sdr_get_profile(handle)` | Returns the active profile, or UNKNOWN for an invalid/unavailable handle or query-lock failure. |
 | `esp_rtl_sdr_profile_to_name(profile)` | Static diagnostic name for the enum; no allocation or hardware access. |
 | `esp_rtl_sdr_get_device_capabilities(handle)` | Active-device bitmask; zero for unknown/unavailable device, invalid handle or query-lock failure (retry transient contention). Use this for device controls, rather than the binary-wide mask. Route/rate restrictions still apply. |

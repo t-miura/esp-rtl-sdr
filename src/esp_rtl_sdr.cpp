@@ -46,6 +46,7 @@
 #include "rtl_probe_attachment.hpp"
 #include "rtl_tuner.hpp"
 #include "e4000.hpp"
+#include "fc0013.hpp"
 #include "transfers_blog_v3.hpp"
 #include "transfers_blog_v4.hpp"
 #include "measured_gain_bias_v4.hpp"
@@ -1324,6 +1325,34 @@ static bool probe_e4000_tuner(esp_rtl_sdr_handle *h, usb_device_handle_t dev,
     return chip_id == 0x40;
 }
 
+static bool probe_fc0013_tuner(esp_rtl_sdr_handle *h, usb_device_handle_t dev,
+                               RtlProfileProbeResult *out_probe)
+{
+    if (out_probe == nullptr) return false;
+    const uint16_t tuner_address = rtl_profile_tuner_i2c_value(RtlProfileId::Fc0013);
+    /* Ensure I2C repeater is open (harmless if already opened by demod bringup). */
+    for (const auto &rec : kBlogV3TunerRepeaterOn) {
+        if (ctrl_submit_device(h, dev, rec.request_type, 0, rec.value, rec.index,
+                               rec.data, rec.length, false) != ESP_OK) {
+            return false;
+        }
+    }
+    const RtlControlRecord select = {
+        tuner_address, 0x0610, 0x40, 1, {fc0013::kChipIdReg, 0, 0, 0, 0, 0, 0, 0}};
+    if (ctrl_submit_device(h, dev, select.request_type, 0, select.value, select.index,
+                           select.data, select.length, false) != ESP_OK) {
+        return false;
+    }
+    uint8_t chip_id = 0;
+    if (ctrl_submit_device(h, dev, 0xc0, 0, tuner_address, 0x0600, nullptr, 1, false,
+                           &chip_id, sizeof(chip_id)) != ESP_OK) {
+        return false;
+    }
+    out_probe->fc0013_completed = true;
+    out_probe->fc0013_id = chip_id;
+    return chip_id == fc0013::kChipIdValue;
+}
+
 static esp_err_t run_e4000_gain(esp_rtl_sdr_handle *h, int requested, bool automatic, int *applied);
 
 static esp_err_t run_e4000_initialize_tuner(esp_rtl_sdr_handle *h)
@@ -1841,6 +1870,231 @@ static bool e4000_sample_rate_record_allowed(size_t index)
     return e4000::allows_sample_rate_record(index, kRtlSampleRateFirst);
 }
 
+static esp_err_t run_fc0013_repeater_off(esp_rtl_sdr_handle *h)
+{
+    static constexpr RtlControlRecord kRepeaterOff[] = {
+        {0x0120, 0x0011, 0x40, 1, {0x10, 0, 0, 0, 0, 0, 0, 0}},
+        {0x0120, 0x000a, 0xc0, 1, {0, 0, 0, 0, 0, 0, 0, 0}},
+    };
+    for (const auto &rec : kRepeaterOff) {
+        const esp_err_t err = run_record(h, rec, false);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t run_fc0013_masked_write(esp_rtl_sdr_handle *h, uint8_t reg,
+                                         uint8_t mask, uint8_t bits, bool verify)
+{
+    const uint16_t address = tuner_i2c_value_for_handle(h);
+    const RtlControlRecord pointer{address, 0x0610, 0x40, 1, {reg, 0, 0, 0, 0, 0, 0, 0}};
+    esp_err_t err = run_record(h, pointer, false);
+    if (err != ESP_OK) return err;
+    uint8_t previous = 0;
+    err = ctrl_submit(h, 0xc0, 0, address, 0x0600, nullptr, 1, false, &previous, 1);
+    if (err != ESP_OK) return err;
+    const uint8_t updated = static_cast<uint8_t>((previous & ~mask) | (bits & mask));
+    const RtlControlRecord write{address, 0x0610, 0x40, 2, {reg, updated, 0, 0, 0, 0, 0, 0}};
+    err = run_record(h, write, false);
+    if (err != ESP_OK) return err;
+    if (verify) {
+        err = run_record(h, pointer, false);
+        if (err != ESP_OK) return err;
+        uint8_t observed = 0;
+        err = ctrl_submit(h, 0xc0, 0, address, 0x0600, nullptr, 1, false, &observed, 1);
+        if (err != ESP_OK) return err;
+        if ((observed & mask) != (bits & mask)) {
+            ESP_LOGW(TAG, "FC0013 reg=0x%02x verify mismatch expected=0x%02x observed=0x%02x mask=0x%02x",
+                     static_cast<unsigned>(reg), static_cast<unsigned>(updated),
+                     static_cast<unsigned>(observed), static_cast<unsigned>(mask));
+            return ESP_FAIL;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t run_fc0013_initialize_tuner(esp_rtl_sdr_handle *h)
+{
+    const uint16_t tuner_address = tuner_i2c_value_for_handle(h);
+    for (const auto &rec : kBlogV3TunerRepeaterOn) {
+        const esp_err_t e = run_record(h, rec, false);
+        if (e != ESP_OK) return e;
+    }
+    for (const auto &entry : fc0013::kInitWrites) {
+        const RtlControlRecord rec = {
+            tuner_address, 0x0610, 0x40, 2, {entry.reg, entry.value, 0, 0, 0, 0, 0, 0}};
+        const esp_err_t e = run_record(h, rec, false);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "FC0013 init write reg=0x%02x result=%s",
+                     static_cast<unsigned>(entry.reg), esp_rtl_sdr_err_to_name(e));
+            return e;
+        }
+    }
+    const esp_err_t off_err = run_fc0013_repeater_off(h);
+    if (off_err != ESP_OK) return off_err;
+    ESP_LOGI(TAG, "FC0013 tuner initialized");
+    return ESP_OK;
+}
+
+static esp_err_t run_fc0013_gain(esp_rtl_sdr_handle *h, int requested, bool automatic,
+                                 int *applied)
+{
+    const uint16_t address = tuner_i2c_value_for_handle(h);
+    esp_err_t err = ESP_OK;
+    for (const auto &record : kBlogV3TunerRepeaterOn) {
+        err = run_record(h, record, false);
+        if (err != ESP_OK) break;
+    }
+    /* Captured DS-DT308SV gain mode: reg 0x0d bit 3 (0x08=manual, 0x00=AUTO), reg 0x13=0x0a. */
+    if (err == ESP_OK) {
+        err = run_fc0013_masked_write(h, 0x0du, 0x08u, automatic ? 0x00u : 0x08u, true);
+    }
+    if (err == ESP_OK) {
+        const RtlControlRecord r13{address, 0x0610, 0x40, 2, {0x13u, 0x0au, 0, 0, 0, 0, 0, 0}};
+        err = run_record(h, r13, false);
+    }
+    const auto &step = fc0013::kGainSteps[fc0013::nearest_gain_index(requested)];
+    if (!automatic && err == ESP_OK) {
+        /* Preserve RF band bits [7:5] in reg 0x14 (0x00 VHF vs 0x40 UHF/L-band). */
+        err = run_fc0013_masked_write(h, 0x14u, 0x1fu, step.reg14_code, true);
+    }
+    if (err == ESP_OK) {
+        err = run_fc0013_repeater_off(h);
+    }
+    if (err != ESP_OK && h->streaming) {
+        h->streaming = false;
+        h->control_mailbox.close();
+        h->pause_resubmit = true;
+        h->state = ESP_RTL_SDR_STATE_FAULT;
+        set_error_unlocked(h, ESP_RTL_SDR_ERR_FAULT);
+    }
+    if (err == ESP_OK && applied && !automatic) {
+        *applied = step.tenth_db;
+    }
+    return err;
+}
+
+static esp_err_t run_fc0013_tune(esp_rtl_sdr_handle *h, uint32_t frequency_hz)
+{
+    if (h == nullptr || !rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, frequency_hz)) {
+        return ESP_RTL_SDR_ERR_BAD_FREQ;
+    }
+    fc0013::OffsetPlan offset{};
+    if (!fc0013::make_offset_plan(frequency_hz, h->e4000_rate_sps,
+                                  h->e4000_offset_requested, &offset)) {
+        return ESP_RTL_SDR_ERR_BAD_FREQ;
+    }
+    const uint32_t xtal_hz = static_cast<uint32_t>(rtl_profile_pll_xtal_hz(h->profile));
+    const uint32_t base_corrected_hz = apply_freq_correction_hz(frequency_hz, h->freq_correction_ppm);
+    uint32_t corrected_hz = base_corrected_hz - offset.offset_hz;
+    fc0013::PllPlan plan{};
+    if (!fc0013::make_pll_plan(corrected_hz, xtal_hz, &plan)) {
+        /* If ppm pushed the shifted LO into the 948.6-950 MHz PLL gap, suspend offset cleanly. */
+        if (offset.offset_hz != 0) {
+            offset = {};
+            offset.tuner_hz = frequency_hz;
+            corrected_hz = base_corrected_hz;
+            if (!fc0013::make_pll_plan(corrected_hz, xtal_hz, &plan)) {
+                return ESP_RTL_SDR_ERR_BAD_FREQ;
+            }
+        } else {
+            return ESP_RTL_SDR_ERR_BAD_FREQ;
+        }
+    }
+    struct TuneGuard {
+        esp_rtl_sdr_handle *handle;
+        bool committed = false;
+        ~TuneGuard() {
+            if (!committed && handle->streaming) {
+                handle->streaming = false;
+                handle->control_mailbox.close();
+                handle->pause_resubmit = true;
+                handle->state = ESP_RTL_SDR_STATE_FAULT;
+                set_error_unlocked(handle, ESP_RTL_SDR_ERR_FAULT);
+            }
+        }
+    } guard{h};
+
+    esp_err_t err = run_e4000_set_zero_if(h, offset.nco_word);
+    if (err != ESP_OK) return err;
+
+    for (const auto &rec : kBlogV3TunerRepeaterOn) {
+        err = run_record(h, rec, false);
+        if (err != ESP_OK) return err;
+    }
+
+    /* Captured band/filter RMW sequence before PLL registers 0x01..0x06. */
+    err = run_fc0013_masked_write(h, 0x1du, 0x1cu, plan.reg1d_filter, false);
+    if (err != ESP_OK) return err;
+    err = run_fc0013_masked_write(h, 0x07u, 0x10u, plan.reg07_bit4, false);
+    if (err != ESP_OK) return err;
+    err = run_fc0013_masked_write(h, 0x14u, 0x60u, plan.reg14_band_bits, false);
+    if (err != ESP_OK) return err;
+
+    const uint16_t tuner_address = tuner_i2c_value_for_handle(h);
+    const RtlControlRecord pll_writes[] = {
+        {tuner_address, 0x0610, 0x40, 2, {0x01u, plan.reg01_am, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x02u, plan.reg02_pm, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x03u, plan.reg03_xin_hi, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x04u, plan.reg04_xin_lo, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x05u, plan.reg05, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x06u, plan.reg06, 0, 0, 0, 0, 0, 0}},
+    };
+    for (const auto &rec : pll_writes) {
+        err = run_record(h, rec, false);
+        if (err != ESP_OK) return err;
+    }
+
+    err = run_fc0013_masked_write(h, 0x11u, 0x04u, plan.reg11_bit2, false);
+    if (err != ESP_OK) return err;
+
+    /* Captured VCO calibration sequence: 0x0e = 0x80, 0x00, 0x00, then read 0x0e. */
+    const RtlControlRecord vco_cal[] = {
+        {tuner_address, 0x0610, 0x40, 2, {0x0eu, 0x80u, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x0eu, 0x00u, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 2, {0x0eu, 0x00u, 0, 0, 0, 0, 0, 0}},
+        {tuner_address, 0x0610, 0x40, 1, {0x0eu, 0, 0, 0, 0, 0, 0, 0}},
+    };
+    for (const auto &rec : vco_cal) {
+        err = run_record(h, rec, false);
+        if (err != ESP_OK) return err;
+    }
+    uint8_t vco_cal_read = 0;
+    err = ctrl_submit(h, 0xc0, 0, tuner_address, 0x0600, nullptr, 1, false, &vco_cal_read, 1);
+    if (err != ESP_OK) return err;
+
+    err = run_fc0013_repeater_off(h);
+    if (err != ESP_OK) return err;
+
+    int applied_gain = h->gain_tenth_db;
+    err = run_fc0013_gain(h, h->gain_tenth_db,
+                          h->gain_mode == ESP_RTL_SDR_GAIN_MODE_AUTO, &applied_gain);
+    if (err != ESP_OK) return err;
+    h->gain_tenth_db = applied_gain;
+    h->tuner_auto_applied = h->gain_mode == ESP_RTL_SDR_GAIN_MODE_AUTO;
+    h->last_pll_if_hz = offset.offset_hz;
+    h->last_lo_hz = corrected_hz;
+    h->e4000_offset_applied_hz = offset.offset_hz;
+    guard.committed = true;
+
+    if (!plan.vco_in_lock_range || vco_cal_read == 0x7fu) {
+        RTL_LOGW(h, "FC0013 RF=%u Hz VCO=%llu Hz cal=0x%02x outside observed lock window (VCO rail)",
+                 static_cast<unsigned>(frequency_hz), static_cast<unsigned long long>(plan.vco_hz),
+                 static_cast<unsigned>(vco_cal_read));
+    }
+    RTL_LOGI(h, "FC0013 tune rf=%u corrected=%u multi=%u pm=%u am=%u r05=0x%02x r06=0x%02x cal=0x%02x",
+             static_cast<unsigned>(frequency_hz), static_cast<unsigned>(corrected_hz),
+             static_cast<unsigned>(plan.multi), static_cast<unsigned>(plan.reg02_pm),
+             static_cast<unsigned>(plan.reg01_am), static_cast<unsigned>(plan.reg05),
+             static_cast<unsigned>(plan.reg06), static_cast<unsigned>(vco_cal_read));
+    return ESP_OK;
+}
+
+static bool fc0013_sample_rate_record_allowed(size_t index)
+{
+    return fc0013::allows_sample_rate_record(index, kRtlSampleRateFirst);
+}
+
 const RtlTunerDriver *rtl_tuner_driver_for_profile(RtlProfileId profile)
 {
     static const RtlTunerDriver e4000_driver = {
@@ -1852,7 +2106,18 @@ const RtlTunerDriver *rtl_tuner_driver_for_profile(RtlProfileId profile)
         run_e4000_tune,
         e4000_sample_rate_record_allowed,
     };
-    return profile == RtlProfileId::E4000 ? &e4000_driver : nullptr;
+    static const RtlTunerDriver fc0013_driver = {
+        "FC0013",
+        rtl_profile_tuner_i2c_value(RtlProfileId::Fc0013),
+        fc0013::kMinFrequencyHz,
+        fc0013::kMaxFrequencyHz,
+        run_fc0013_initialize_tuner,
+        run_fc0013_tune,
+        fc0013_sample_rate_record_allowed,
+    };
+    if (profile == RtlProfileId::E4000) return &e4000_driver;
+    if (profile == RtlProfileId::Fc0013) return &fc0013_driver;
+    return nullptr;
 }
 
 /**
@@ -3201,7 +3466,7 @@ static esp_err_t apply_pending_retune(esp_rtl_sdr_handle *h, uint64_t expected_e
             h->sample_rate_sps = new_rate;
             h->preferred_sample_rate_sps = new_rate;
             h->requested_sample_rate_sps = control_rate_requested(rate_request.value);
-            if (h->profile == RtlProfileId::E4000) h->e4000_rate_sps = new_rate;
+            if (h->profile == RtlProfileId::E4000 || h->profile == RtlProfileId::Fc0013) h->e4000_rate_sps = new_rate;
             h->bandwidth_applied_valid = false;
             h->bandwidth_requested_hz = 0;
             consumed |= batch.mask & kBandwidthControlMask;
@@ -3906,12 +4171,21 @@ static RtlProfileId identify_profile(esp_rtl_sdr_handle *h, usb_device_handle_t 
 
     RtlProfileProbeResult probe{};
     RtlProfileId profile = rtl_profile_from_descriptors(dd->idVendor, dd->idProduct, mfg, prod);
-    if (profile == RtlProfileId::Unknown && dd->idVendor == kVid && dd->idProduct == kPid) {
+    if (profile == RtlProfileId::Unknown &&
+        rtl_profile_is_probeable_usb_id(dd->idVendor, dd->idProduct)) {
         /* ctrl_submit_device pumps client events when probing from client_task. */
-        (void)probe_blog_v3_tuner(h, dev, &probe);
-        profile = rtl_profile_select(dd->idVendor, dd->idProduct, mfg, prod, probe);
+        if (dd->idProduct == kPid) {
+            (void)probe_blog_v3_tuner(h, dev, &probe);
+            profile = rtl_profile_select(dd->idVendor, dd->idProduct, mfg, prod, probe);
+            if (profile == RtlProfileId::Unknown) {
+                (void)probe_e4000_tuner(h, dev, &probe);
+                profile = rtl_profile_select(dd->idVendor, dd->idProduct, mfg, prod, probe);
+            }
+        } else {
+            run_demod_bringup(h, dev);
+        }
         if (profile == RtlProfileId::Unknown) {
-            (void)probe_e4000_tuner(h, dev, &probe);
+            (void)probe_fc0013_tuner(h, dev, &probe);
             profile = rtl_profile_select(dd->idVendor, dd->idProduct, mfg, prod, probe);
         }
     }
@@ -5083,7 +5357,8 @@ esp_err_t esp_rtl_sdr_get_capture_meta(esp_rtl_sdr_handle_t handle,
          (!handle->control_configuration_certain || handle->device_gone));
     const uint32_t center = uncertain ? 0 : (handle->frequency_hz != 0
         ? handle->frequency_hz.load() : handle->preferred_frequency_hz.load());
-    const uint32_t tuner = uncertain ? 0 : handle->profile == RtlProfileId::E4000 &&
+    const uint32_t tuner = uncertain ? 0 : (handle->profile == RtlProfileId::E4000 ||
+                                             handle->profile == RtlProfileId::Fc0013) &&
                                   handle->state == ESP_RTL_SDR_STATE_STREAMING
                                ? handle->last_lo_hz
                                : hf_direct_route(handle, center)
@@ -5454,7 +5729,7 @@ esp_err_t esp_rtl_sdr_start(esp_rtl_sdr_handle_t handle,
         trace_e4000_start_state(handle,"after_sample_rate");
         // A start configuration can override the preferred rate. Use the rate
         // just programmed, not the previous stream's rate, for E4000 IF.
-        if (handle->profile == RtlProfileId::E4000) {
+        if (handle->profile == RtlProfileId::E4000 || handle->profile == RtlProfileId::Fc0013) {
             handle->e4000_rate_sps = local.sample_rate_sps;
         }
         const bool cold_tuner_reinit =
@@ -7011,6 +7286,8 @@ static esp_err_t apply_gain_records(esp_rtl_sdr_handle *h, int tenth_db, int *ap
 {
     if (h->profile==RtlProfileId::E4000)
         return run_e4000_gain(h,tenth_db,false,applied_tenth);
+    if (h->profile==RtlProfileId::Fc0013)
+        return run_fc0013_gain(h,tenth_db,false,applied_tenth);
     if (rtl_profile_uses_r820t2_i2c_remap(h->profile)) {
         return apply_r820t2_gain_records(h, tenth_db, applied_tenth);
     }
@@ -7044,6 +7321,8 @@ static esp_err_t apply_tuner_agc_auto_records(esp_rtl_sdr_handle *h)
 {
     if (h->profile==RtlProfileId::E4000)
         return run_e4000_gain(h,0,true,nullptr);
+    if (h->profile==RtlProfileId::Fc0013)
+        return run_fc0013_gain(h,0,true,nullptr);
     esp_err_t err = ESP_FAIL;
     const uint32_t rf_hz = frontend_rf_hz(h);
     for (int pass = 0; pass < 3; ++pass) {
@@ -7088,8 +7367,9 @@ static esp_err_t apply_rtl_agc_records(esp_rtl_sdr_handle *h, bool enable)
     for (int pass = 0; pass < 3; ++pass) {
         err = run_record(h, rec, false);
         if (err == ESP_OK && (h->profile == RtlProfileId::NooelecSmartV5 ||
-                             h->profile == RtlProfileId::E4000)) {
-            /* V5 2026-09-30 and XTR 2026-10-31 captures settle each write. */
+                             h->profile == RtlProfileId::E4000 ||
+                             h->profile == RtlProfileId::Fc0013)) {
+            /* V5 2026-09-30, XTR 2026-10-31 and FC0013 2026-12-14 captures settle each write. */
             err = run_record(h, kBlogV3TunerRepeaterOn[1], false);
         }
         if (err == ESP_OK) {
@@ -7211,6 +7491,8 @@ static int nominal_gain_step(RtlProfileId profile, int tenth_db)
 {
     return profile == RtlProfileId::E4000
         ? e4000::kGainSteps[e4000::nearest_gain_index(tenth_db)].tenth_db
+        : profile == RtlProfileId::Fc0013
+        ? fc0013::kGainSteps[fc0013::nearest_gain_index(tenth_db)].tenth_db
         : rtl_profile_uses_r820t2_i2c_remap(profile)
         ? kR820T2GainSteps[r820t2_nearest_gain_index(tenth_db)].tenth_db
         : kMeasuredV4GainSteps[measured_v4_nearest_gain_index(tenth_db)].tenth_db;
@@ -7382,15 +7664,18 @@ esp_err_t esp_rtl_sdr_get_tuner_gains(esp_rtl_sdr_handle_t handle, int *out_gain
     }
     const bool r820 = rtl_profile_uses_r820t2_i2c_remap(handle->profile);
     const bool e4=handle->profile==RtlProfileId::E4000;
-    const size_t count = e4 ? e4000::kGainStepCount : r820 ? kR820T2GainStepCount : kMeasuredV4GainStepCount;
+    const bool fc13=handle->profile==RtlProfileId::Fc0013;
+    const size_t count = e4 ? e4000::kGainStepCount : fc13 ? fc0013::kGainStepCount : r820 ? kR820T2GainStepCount : kMeasuredV4GainStepCount;
     *out_count = count;
     if (out_gains_tenth_db == nullptr || max_count == 0) {
         return ESP_OK; /* size query */
     }
     const size_t n = (max_count < count) ? max_count : count;
     for (size_t i = 0; i < n; ++i) {
-        out_gains_tenth_db[i] = e4 ? e4000::kGainSteps[i].tenth_db : r820 ? kR820T2GainSteps[i].tenth_db
-                                       : kMeasuredV4GainSteps[i].tenth_db;
+        out_gains_tenth_db[i] = e4 ? e4000::kGainSteps[i].tenth_db
+                                   : fc13 ? fc0013::kGainSteps[i].tenth_db
+                                   : r820 ? kR820T2GainSteps[i].tenth_db
+                                   : kMeasuredV4GainSteps[i].tenth_db;
     }
     *out_count = n;
     return ESP_OK;

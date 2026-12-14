@@ -22,7 +22,7 @@ constexpr auto F=rtl_control::Kind::Frequency, R=rtl_control::Kind::Rate;
 constexpr auto mask=rtl_control::bit(F)|rtl_control::bit(R);
 struct esp_rtl_sdr_retune_timing_t { int64_t apply_started_us{},transfers_drained_us{},tuner_done_us{},frontend_done_us{},fifo_done_us{},resume_requested_us{}; bool combined_bandwidth{}; };
 struct MeasuredTunerBandwidthPlan {};
-enum class RtlProfileId { Other, E4000 };
+enum class RtlProfileId { Other, E4000, Fc0013 };
 struct esp_rtl_sdr_handle {
     rtl_control::Mailbox<std::mutex> control_mailbox;
     std::atomic<bool> streaming{true},device_gone{false},ep0_sideband_busy{false},ep_stall_recover{false},retune_busy{false};

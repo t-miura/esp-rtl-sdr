@@ -41,7 +41,7 @@ verified until real reception and lifecycle tests have been run on that hardware
 | R828D / R828S | Keep separate board profiles and RF-routing policy | Existing V4/V4L behavior must remain unchanged |
 | E4000 | Implemented XTR profile with native manual gain/AUTO | First Tab5 FM/RDS and targeted gain evidence recorded; full band-edge, soak and current-image acceptance remain open |
 | FC0012 | Add tuner-specific identification, PLL and RF path | Public datasheet-derived host tests; hardware validation later |
-| FC0013 | Add tuner-specific identification, PLL and RF path | Public datasheet-derived host tests; hardware validation later |
+| FC0013 | Implemented via `RtlTunerDriver` from first-party macOS XHC32 captures (`0bda:2832` DS-DT308SV) | Host tests, wire-trace, P4 builds, and initial Tab5 live streaming/gain/hot-retune/OTA checks passed (2026-12-14); calibrated RF & long soak open ([FC0013 profile](FC0013_PROFILE.md)) |
 | FC2580 | Add tuner-specific identification, PLL and RF path | Public datasheet-derived host tests; hardware validation later |
 | Other RTL2832U tuners | Expand the compatibility database from known USB IDs and silicon probes | Each profile must declare unsupported features explicitly |
 

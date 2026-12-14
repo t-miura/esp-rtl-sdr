@@ -1,0 +1,196 @@
+# Decoded EP0 control-transfer summary: Fitipower FC0013 (ZOX DS-DT308SV)
+# Captured 2026-12-14 on macOS XHC32 (location_id=0x20132110), 0 unpaired URBs across all sessions.
+
+## 1. Cold open probe & 21-register FC0013 init (01_controls_init_gains_rates)
+  f 645-> 646  OUT val=0120 idx=0011 len=1 data=18
+  f 647-> 648  IN  val=0120 idx=000a len=1 data=09
+  f 649-> 668  OUT val=00c8 idx=0610 len=1 data=02 [ERR status=0xe0005000]
+  f 669-> 670  IN  val=00c8 idx=0600 len=1 data= [ERR status=0xe0005000]
+  f 671-> 672  OUT val=00c6 idx=0610 len=1 data=00
+  f 673-> 674  IN  val=00c6 idx=0600 len=1 data=a3
+  f 675-> 676  OUT val=00c6 idx=0610 len=2 data=0109
+  f 677-> 678  OUT val=00c6 idx=0610 len=2 data=0216
+  f 679-> 680  OUT val=00c6 idx=0610 len=2 data=0300
+  f 681-> 682  OUT val=00c6 idx=0610 len=2 data=0400
+  f 683-> 684  OUT val=00c6 idx=0610 len=2 data=0517
+  f 685-> 686  OUT val=00c6 idx=0610 len=2 data=0602
+  f 687-> 688  OUT val=00c6 idx=0610 len=2 data=072a
+  f 689-> 692  OUT val=00c6 idx=0610 len=2 data=08ff
+  f 693-> 694  OUT val=00c6 idx=0610 len=2 data=096e
+  f 695-> 700  OUT val=00c6 idx=0610 len=2 data=0ab8
+  f 701-> 702  OUT val=00c6 idx=0610 len=2 data=0b82
+  f 703-> 704  OUT val=00c6 idx=0610 len=2 data=0cfe
+  f 705-> 706  OUT val=00c6 idx=0610 len=2 data=0d01
+  f 707-> 708  OUT val=00c6 idx=0610 len=2 data=0e00
+  f 709-> 710  OUT val=00c6 idx=0610 len=2 data=0f00
+  f 711-> 712  OUT val=00c6 idx=0610 len=2 data=1000
+  f 713-> 714  OUT val=00c6 idx=0610 len=2 data=1100
+  f 715-> 717  OUT val=00c6 idx=0610 len=2 data=1200
+  f 718-> 719  OUT val=00c6 idx=0610 len=2 data=1300
+  f 720-> 723  OUT val=00c6 idx=0610 len=2 data=1450
+  f 724-> 725  OUT val=00c6 idx=0610 len=2 data=1501
+  f 726-> 737  OUT val=0120 idx=0011 len=1 data=10
+  f 738-> 739  IN  val=0120 idx=000a len=1 data=09
+
+## 2. Gain mode, all 23 manual gain steps & cross-band preservation (01_controls_init_gains_rates)
+  gain_mode_manual                 rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  gain_100M_-99                    rc=0  W(00c6/0610:14) R(00c6/0600:10) W(00c6/0610:1402)
+  gain_100M_-73                    rc=0  W(00c6/0610:14) R(00c6/0600:02) W(00c6/0610:1403)
+  gain_100M_-65                    rc=0  W(00c6/0610:14) R(00c6/0600:03) W(00c6/0610:1405)
+  gain_100M_-63                    rc=0  W(00c6/0610:14) R(00c6/0600:05) W(00c6/0610:1404)
+  gain_100M_-60                    rc=0  W(00c6/0610:14) R(00c6/0600:04) W(00c6/0610:1407)
+  gain_100M_-58                    rc=0  W(00c6/0610:14) R(00c6/0600:07) W(00c6/0610:1401)
+  gain_100M_-54                    rc=0  W(00c6/0610:14) R(00c6/0600:01) W(00c6/0610:1406)
+  gain_100M_58                     rc=0  W(00c6/0610:14) R(00c6/0600:06) W(00c6/0610:140f)
+  gain_100M_61                     rc=0  W(00c6/0610:14) R(00c6/0600:0f) W(00c6/0610:140e)
+  gain_100M_63                     rc=0  W(00c6/0610:14) R(00c6/0600:0e) W(00c6/0610:140d)
+  gain_100M_65                     rc=0  W(00c6/0610:14) R(00c6/0600:0d) W(00c6/0610:140c)
+  gain_100M_67                     rc=0  W(00c6/0610:14) R(00c6/0600:0c) W(00c6/0610:140b)
+  gain_100M_68                     rc=0  W(00c6/0610:14) R(00c6/0600:0b) W(00c6/0610:140a)
+  gain_100M_70                     rc=0  W(00c6/0610:14) R(00c6/0600:0a) W(00c6/0610:1409)
+  gain_100M_71                     rc=0  W(00c6/0610:14) R(00c6/0600:09) W(00c6/0610:1408)
+  gain_100M_179                    rc=0  W(00c6/0610:14) R(00c6/0600:08) W(00c6/0610:1417)
+  gain_100M_181                    rc=0  W(00c6/0610:14) R(00c6/0600:17) W(00c6/0610:1416)
+  gain_100M_182                    rc=0  W(00c6/0610:14) R(00c6/0600:16) W(00c6/0610:1415)
+  gain_100M_184                    rc=0  W(00c6/0610:14) R(00c6/0600:15) W(00c6/0610:1414)
+  gain_100M_186                    rc=0  W(00c6/0610:14) R(00c6/0600:14) W(00c6/0610:1413)
+  gain_100M_188                    rc=0  W(00c6/0610:14) R(00c6/0600:13) W(00c6/0610:1412)
+  gain_100M_191                    rc=0  W(00c6/0610:14) R(00c6/0600:12) W(00c6/0610:1411)
+  gain_100M_197                    rc=0  W(00c6/0610:14) R(00c6/0600:11) W(00c6/0610:1410)
+  gain_mode_auto_1                 rc=0  W(00c6/0610:0d) R(00c6/0600:09) W(00c6/0610:0d01) W(00c6/0610:130a)
+  gain_mode_manual_2               rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  gain_100M_after_remanual_197     rc=0  W(00c6/0610:14) R(00c6/0600:10) W(00c6/0610:1410)
+  crossband_gain_80000000_m99      rc=0  W(00c6/0610:14) R(00c6/0600:10) W(00c6/0610:1402)
+  crossband_gain_80000000_p71      rc=0  W(00c6/0610:14) R(00c6/0600:02) W(00c6/0610:1408)
+  crossband_gain_80000000_p197     rc=0  W(00c6/0610:14) R(00c6/0600:08) W(00c6/0610:1410)
+  crossband_auto_80000000          rc=0  W(00c6/0610:0d) R(00c6/0600:09) W(00c6/0610:0d01) W(00c6/0610:130a)
+  crossband_manual_80000000        rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  crossband_gain_433920000_m99     rc=0  W(00c6/0610:14) R(00c6/0600:50) W(00c6/0610:1442)
+  crossband_gain_433920000_p71     rc=0  W(00c6/0610:14) R(00c6/0600:42) W(00c6/0610:1448)
+  crossband_gain_433920000_p197    rc=0  W(00c6/0610:14) R(00c6/0600:48) W(00c6/0610:1450)
+  crossband_auto_433920000         rc=0  W(00c6/0610:0d) R(00c6/0600:09) W(00c6/0610:0d01) W(00c6/0610:130a)
+  crossband_manual_433920000       rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  crossband_gain_900000000_m99     rc=0  W(00c6/0610:14) R(00c6/0600:50) W(00c6/0610:1442)
+  crossband_gain_900000000_p71     rc=0  W(00c6/0610:14) R(00c6/0600:42) W(00c6/0610:1448)
+  crossband_gain_900000000_p197    rc=0  W(00c6/0610:14) R(00c6/0600:48) W(00c6/0610:1450)
+  crossband_auto_900000000         rc=0  W(00c6/0610:0d) R(00c6/0600:09) W(00c6/0610:0d01) W(00c6/0610:130a)
+  crossband_manual_900000000       rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  crossband_gain_1090000000_m99    rc=0  W(00c6/0610:14) R(00c6/0600:50) W(00c6/0610:1442)
+  crossband_gain_1090000000_p71    rc=0  W(00c6/0610:14) R(00c6/0600:42) W(00c6/0610:1448)
+  crossband_gain_1090000000_p197   rc=0  W(00c6/0610:14) R(00c6/0600:48) W(00c6/0610:1450)
+  crossband_auto_1090000000        rc=0  W(00c6/0610:0d) R(00c6/0600:09) W(00c6/0610:0d01) W(00c6/0610:130a)
+  crossband_manual_1090000000      rc=0  W(00c6/0610:0d) R(00c6/0600:01) W(00c6/0610:0d09) W(00c6/0610:130a)
+  rtl_agc_on                       rc=0  W(1920/0010:25) R(0120/000a:09)
+  rtl_agc_off                      rc=0  W(1920/0010:05) R(0120/000a:09)
+  reset_buffer                     rc=0  W(2148/0110:1002) W(2148/0110:0000)
+  close                            rc=0  W(0120/0011:18) R(0120/000a:09) W(0120/0011:10) R(0120/000a:09) W(3000/0210:20)
+
+## 3. Bandwidth probe (01_controls_init_gains_rates): USB-silent to tuner (repeater ON/OFF only)
+  bw_0             rc=0 total_ep0=4 i2c_ops=0
+  bw_200000        rc=0 total_ep0=4 i2c_ops=0
+  bw_500000        rc=0 total_ep0=4 i2c_ops=0
+  bw_1000000       rc=0 total_ep0=4 i2c_ops=0
+  bw_2400000       rc=0 total_ep0=4 i2c_ops=0
+  bw_6000000       rc=0 total_ep0=4 i2c_ops=0
+  bw_8000000       rc=0 total_ep0=4 i2c_ops=0
+
+## 4. Frequency / PLL / divider / VCO / filter sweep (representative + all transitions, 352 unique freqs)
+     freq_hz  rc | r1d r07 r14 | r01 r02 r03 r04 r05 r06 r11 | r0e_rd
+    10000000  -1 | 1d  3a  10  | (no valid PLL)
+    12000000  -1 | 1d  3a  10  | (no valid PLL)
+    14000000   0 | 1d  3a  10  | 05  0b  2a  aa  87  a0  02  |   0x7f
+    22000000   0 | 1d  3a  10  | 03  12  d5  55  87  a0  02  |   0x7f
+    23000000   0 | 1d  3a  10  | 09  12  2a  aa  87  a0  02  |   0x7e
+    35000000   0 | 1d  3a  10  | 09  1c  2a  aa  87  a8  02  |   0x63
+    37000000   0 | 1d  3a  10  | 07  1e  d5  55  87  a8  02  |   0x58
+    37500000   0 | 1d  3a  10  | 07  14  d5  55  07  a2  06  |   0x6e
+    50000000   0 | 1d  3a  10  | 06  1b  1c  71  07  aa  06  |   0x6d
+    55500000   0 | 1d  3a  10  | 07  1e  d5  55  07  aa  06  |   0x58
+    56000000   0 | 1d  3a  10  | 03  17  d5  55  47  a0  02  |   0x5b
+    64000000   0 | 1d  3a  10  | 05  1a  2a  aa  47  a8  02  |   0x76
+    74000000   0 | 1d  3a  10  | 07  1e  d5  55  47  a8  02  |   0x58
+    74500000   0 | 1d  3a  10  | 06  14  c7  1c  87  a2  02  |   0x6f
+    80000000   0 | 1d  3a  10  | 02  16  e3  8e  87  a2  02  |   0x63
+    80001000   0 | 1d  3a  10  | 02  16  e3  d7  87  a2  02  |   0x63
+    80100000   0 | 1d  3a  10  | 02  16  00  00  87  a2  02  |   0x63
+    96100000   0 | 1d  3a  10  | 06  1a  c7  1c  87  aa  02  |   0x76
+   100000000   0 | 1d  3a  10  | 06  1b  1c  71  87  aa  02  |   0x6d
+   111000000   0 | 1d  3a  10  | 07  1e  d5  55  87  aa  02  |   0x58
+   111500000   0 | 1d  3a  10  | 02  17  ea  aa  27  a0  02  |   0x5c
+   145000000   0 | 1d  3a  10  | 02  1e  d5  55  27  a8  02  |   0x5c
+   148000000   0 | 1d  3a  10  | 07  1e  d5  55  27  a8  02  |   0x58
+   148500000   0 | 1d  3a  10  | 05  14  00  00  47  a2  02  |   0x70
+   177000000   0 | 1d  3a  10  | 05  18  d5  55  47  a2  02  |   0x54
+   178000000   0 | 19  3a  10  | 06  18  e3  8e  47  a2  02  |   0x53
+   185000000   0 | 15  3a  10  | 06  19  c7  1c  47  a2  02  |   0x4e
+   192000000   0 | 11  3a  10  | 05  1a  2a  aa  47  aa  02  |   0x76
+   199000000   0 | 0d  3a  10  | 05  1b  0e  38  47  aa  02  |   0x6e
+   206000000   0 | 09  3a  10  | 05  1c  f1  c7  47  aa  02  |   0x67
+   220000000   0 | 05  3a  10  | 04  1e  38  e3  47  aa  02  |   0x5a
+   222000000   0 | 05  3a  10  | 07  1e  d5  55  47  aa  02  |   0x58
+   223000000   0 | 05  3a  10  | 02  17  ea  aa  17  a0  02  |   0x5c
+   250000000   0 | 05  3a  10  | 08  19  2a  aa  17  a0  02  |   0x4d
+   296000000   0 | 05  3a  10  | 07  1e  d5  55  17  a8  02  |   0x58
+   297000000   0 | 05  3a  10  | 05  14  00  00  27  a2  02  |   0x70
+   299000000   0 | 05  3a  10  | 06  14  0e  38  27  a2  02  |   0x6e
+   300000000   0 | 1d  2a  50  | 07  14  d5  55  27  a2  02  |   0x6e
+   381000000   0 | 1d  2a  50  | 04  1a  d5  55  27  a2  02  |   0x4b
+   383000000   0 | 1d  2a  50  | 05  1a  e3  8e  27  aa  02  |   0x76
+   433920000   0 | 1d  2a  50  | 09  1d  08  88  27  aa  02  |   0x5c
+   444000000   0 | 1d  2a  50  | 07  1e  d5  55  27  aa  02  |   0x58
+   445000000   0 | 1d  2a  50  | 09  16  35  55  0f  a0  02  |   0x5c
+   473142857   0 | 1d  2a  50  | 05  18  12  48  0f  a0  02  |   0x53
+   500000000   0 | 1d  2a  50  | 08  19  2a  aa  0f  a0  02  |   0x4d
+   593000000   0 | 1d  2a  50  | 07  1e  0a  aa  0f  a8  02  |   0x58
+   594000000   0 | 1d  2a  50  | 05  14  00  00  17  a2  02  |   0x70
+   760000000   0 | 1d  2a  50  | 03  1a  0e  38  17  a2  02  |   0x4b
+   765000000   0 | 1d  2a  50  | 05  1a  c0  00  17  aa  02  |   0x77
+   900000000   0 | 1d  2a  50  | 02  1f  00  00  17  aa  02  |   0x56
+   948000000   0 | 1d  2a  50  | 0f  1f  2a  aa  17  aa  02  |   0x4e
+   949000000  -1 | 1d  2a  50  | (no valid PLL)
+   950000000   0 | 5d  2a  50  | 04  10  f8  e3  0f  a2  02  |   0x7f
+  1090000000   0 | 1d  2a  50  | 07  12  31  c7  0f  a2  02  |   0x7f
+  1100000000   0 | 1d  2a  50  | 09  12  e3  8e  0f  a2  02  |   0x7f
+  1110000000   0 | 1d  2a  50  | 02  13  15  55  0f  a2  02  |   0x7d
+  1300000000   0 | 1d  2a  50  | 05  16  c7  1c  0f  a2  02  |   0x60
+  1500000000   0 | 1d  2a  50  | 08  19  2a  aa  0f  a2  02  |   0x4d
+  1600000000   0 | 1d  2a  50  | 06  1b  1c  71  0f  aa  02  |   0x6d
+  1750000000   0 | 1d  2a  50  | 03  1e  07  1c  0f  aa  02  |   0x5b
+  1880000000   0 | 1d  2a  50  | 0d  1f  0e  38  0f  aa  02  |   0x4f
+  1900000000  -1 | 1d  2a  50  | (no valid PLL)
+
+## 5. Offset tuning at 100 MHz across 5 sample rates (04_boundaries_and_vco)
+  off_on_250000      nco=[('0x19', '3f'), ('0x1a', '87'), ('0x1b', '1d')] pll=(06,1b,e0,00,87,aa)
+  off_off_250000     nco=[('0x19', '00'), ('0x1a', '00'), ('0x1b', '00')] pll=(06,1b,1c,71,87,aa)
+  off_on_1024000     nco=[('0x19', '3e'), ('0x1a', '10'), ('0x1b', 'd7')] pll=(04,1b,24,dc,87,aa)
+  off_off_1024000    nco=[('0x19', '00'), ('0x1a', '00'), ('0x1b', '00')] pll=(06,1b,1c,71,87,aa)
+  off_on_2048000     nco=[('0x19', '3c'), ('0x1a', '21'), ('0x1b', 'ae')] pll=(02,1b,2d,47,87,aa)
+  off_off_2048000    nco=[('0x19', '00'), ('0x1a', '00'), ('0x1b', '00')] pll=(06,1b,1c,71,87,aa)
+  off_on_2400000     nco=[('0x19', '3b'), ('0x1a', '77'), ('0x1b', '78')] pll=(02,1b,d8,2d,87,aa)
+  off_off_2400000    nco=[('0x19', '00'), ('0x1a', '00'), ('0x1b', '00')] pll=(06,1b,1c,71,87,aa)
+  off_on_3200000     nco=[('0x19', '39'), ('0x1a', 'f4'), ('0x1b', 'a0')] pll=(08,1a,16,c1,87,aa)
+  off_off_3200000    nco=[('0x19', '00'), ('0x1a', '00'), ('0x1b', '00')] pll=(06,1b,1c,71,87,aa)
+
+## 6. Host IQ delivery (03_delivery_and_reopen)
+  iq_250000            {"rate": 250000, "bytes": 524288, "elapsed_s": 1.0482, "measured_sps": 250100.4, "reads": 2, "rc": 0, "i_mean": 127.49, "q_mean": 127.27, "clip_frac": 0.00475, "first_block_sha256": "24b2d16710c1af046cb57e309651b50f589e9375d758c66aebf446c6f47cd70d"}
+  iq_960000            {"rate": 960000, "bytes": 2097152, "elapsed_s": 1.0997, "measured_sps": 953524.4, "reads": 8, "rc": 0, "i_mean": 128.99, "q_mean": 126.98, "clip_frac": 0.03199, "first_block_sha256": "f17c264fa153798596273fa1a2ebc09a48e9ced97d2685b8aa23f6adbd989b4f"}
+  iq_1024000           {"rate": 1024000, "bytes": 2097152, "elapsed_s": 1.0306, "measured_sps": 1017437.6, "reads": 8, "rc": 0, "i_mean": 128.96, "q_mean": 126.61, "clip_frac": 0.03683, "first_block_sha256": "32b34b5da5d020919d565f01b04ecb59c382928fd0bf5ca31ac329aa18e4069a"}
+  iq_2048000           {"rate": 2048000, "bytes": 4194304, "elapsed_s": 1.0337, "measured_sps": 2028786.7, "reads": 16, "rc": 0, "i_mean": 129.37, "q_mean": 126.45, "clip_frac": 0.09992, "first_block_sha256": "01069c57a8f064cbe10e55d7e01bb55c390d7e55cd577de791086f9886f65b88"}
+  iq_2400000           {"rate": 2400000, "bytes": 4980736, "elapsed_s": 1.0477, "measured_sps": 2376941.1, "reads": 19, "rc": 0, "i_mean": 129.34, "q_mean": 126.83, "clip_frac": 0.12453, "first_block_sha256": "964c106ecaf8f4ab2f44b46a0e644eb479b36de99357f2b5abac63e58aef2cd8"}
+  iq_2560000           {"rate": 2560000, "bytes": 5242880, "elapsed_s": 1.0323, "measured_sps": 2539381.1, "reads": 20, "rc": 0, "i_mean": 128.89, "q_mean": 126.86, "clip_frac": 0.04876, "first_block_sha256": "1d0c41863593e2d7f0653382ee7c899c6fd2c135711b3372b7f7cc39427dfad1"}
+  iq_3200000           {"rate": 3200000, "bytes": 6291456, "elapsed_s": 1.0161, "measured_sps": 3095828.8, "reads": 24, "rc": 0, "i_mean": 127.99, "q_mean": 127.22, "clip_frac": 0.0, "first_block_sha256": "6f1e1da709d6e377b93783386fd274d2706e6fc8bee44cf0339a17a4a9e623e6"}
+  reopen_0             {"rc": 0}
+  reopen_0_rate        {"fn": "rtlsdr_set_sample_rate", "args": [2048000], "rc": 0}
+  reopen_0_tune        {"fn": "rtlsdr_set_center_freq", "args": [80000000], "rc": 0}
+  reopen_0_read        {"rc": 0, "bytes": 262144}
+  reopen_0_close       {"fn": "rtlsdr_close", "args": [], "rc": 0}
+  reopen_1             {"rc": 0}
+  reopen_1_rate        {"fn": "rtlsdr_set_sample_rate", "args": [2048000], "rc": 0}
+  reopen_1_tune        {"fn": "rtlsdr_set_center_freq", "args": [80000000], "rc": 0}
+  reopen_1_read        {"rc": 0, "bytes": 262144}
+  reopen_1_close       {"fn": "rtlsdr_close", "args": [], "rc": 0}
+  reopen_2             {"rc": 0}
+  reopen_2_rate        {"fn": "rtlsdr_set_sample_rate", "args": [2048000], "rc": 0}
+  reopen_2_tune        {"fn": "rtlsdr_set_center_freq", "args": [80000000], "rc": 0}
+  reopen_2_read        {"rc": 0, "bytes": 262144}
+  reopen_2_close       {"fn": "rtlsdr_close", "args": [], "rc": 0}

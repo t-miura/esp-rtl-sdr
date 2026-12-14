@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FUNCTIONS = """ctrl_submit esp_rtl_sdr_get_tuner_gains esp_rtl_sdr_set_offset_tuning esp_rtl_sdr_get_offset_tuning_state apply_freq_correction_hz encode_r820_pll tuner_i2c_value_for_handle
 map_tuner_record_for_profile run_record run_records run_profile_demod_if_restore
 run_v3_direct_tune run_v3_enter_direct run_v3_tuner_reinit run_nooelec_gain_restore run_v3_leave_direct
-trace_e4000_start_state run_e4000_masked_write run_e4000_gain run_e4000_initialize_tuner run_init_table e4000_sample_rate_record_allowed rtl_tuner_driver_for_profile run_e4000_set_zero_if run_e4000_tune run_tune run_profile_tune frontend_rf_hz apply_r820t2_gain_records apply_gain_records
+trace_e4000_start_state run_e4000_masked_write run_e4000_gain run_e4000_initialize_tuner run_init_table e4000_sample_rate_record_allowed run_fc0013_repeater_off run_fc0013_masked_write run_fc0013_initialize_tuner run_fc0013_gain run_fc0013_tune fc0013_sample_rate_record_allowed rtl_tuner_driver_for_profile run_e4000_set_zero_if run_e4000_tune run_tune run_profile_tune frontend_rf_hz apply_r820t2_gain_records apply_gain_records
 apply_tuner_agc_auto_records apply_rtl_agc_records run_bandwidth_program""".split()
 
 
@@ -49,6 +49,7 @@ HARNESS = r'''
 #include "rtl_profile.hpp"
 #include "rtl_tuner.hpp"
 #include "e4000.hpp"
+#include "fc0013.hpp"
 #include "r820t2_band.hpp"
 #include "transfers_blog_v3.hpp"
 #include "transfers_blog_v4.hpp"
@@ -110,6 +111,9 @@ static bool fail_all_transfers = false;
 static uint8_t e4000_registers[256] = {};
 static uint8_t e4000_pointer = 0;
 static int ignored_e4000_write = -1;
+static uint8_t fc0013_registers[256] = {};
+static uint8_t fc0013_pointer = 0;
+static int ignored_fc0013_write = -1;
 
 static esp_err_t wire_submit(esp_rtl_sdr_handle *, uint8_t type, uint8_t,
     uint16_t value, uint16_t index, const uint8_t *data, uint8_t length, bool, uint8_t *response=nullptr, uint16_t response_length=0) {
@@ -120,6 +124,7 @@ static esp_err_t wire_submit(esp_rtl_sdr_handle *, uint8_t type, uint8_t,
         CHECK(response_length==1 && length==1 && index==0x0600);
         wire.push_back(r);
         if(fail_transfer==wire.size()) return ESP_FAIL;
+        if (value == 0x00c6) { *response = fc0013_registers[fc0013_pointer]; return ESP_OK; }
         *response=e4000_registers[e4000_pointer];return ESP_OK;
     }
     if (length) std::memcpy(r.data, data, length);
@@ -127,6 +132,10 @@ static esp_err_t wire_submit(esp_rtl_sdr_handle *, uint8_t type, uint8_t,
     if (value==0x00c8 && index==0x0610 && length) {
         e4000_pointer=data[0];
         if (length==2 && data[0]!=ignored_e4000_write) e4000_registers[data[0]]=data[1];
+    }
+    if (value==0x00c6 && index==0x0610 && length) {
+        fc0013_pointer=data[0];
+        if (length==2 && data[0]!=ignored_fc0013_write) fc0013_registers[data[0]]=data[1];
     }
     return fail_transfer == wire.size() ? ESP_FAIL : ESP_OK;
 }
@@ -505,6 +514,68 @@ int main() {
         CHECK(wire.size() == i);
     }
     fail_transfer = 0;
+    // FC0013 actual-function wire-trace regression (init, FIFO release, tune, VHF/UHF gain preservation, AGC, offset).
+    h.~esp_rtl_sdr_handle(); new (&h) esp_rtl_sdr_handle{};
+    h.profile = RtlProfileId::Fc0013;
+    h.device_caps = rtl_profile_device_capabilities(RtlProfileId::Fc0013);
+    std::memset(fc0013_registers, 0, sizeof(fc0013_registers));
+    fc0013_registers[0x1d] = 0x1d;
+    fc0013_registers[0x11] = 0x02;
+    fc0013_registers[0x0e] = 0x63;
+    wire.clear();
+    CHECK(run_init_table(&h) == ESP_OK);
+    CHECK(fc0013_registers[0x01] == 0x09 && fc0013_registers[0x07] == 0x2a && fc0013_registers[0x14] == 0x50 && fc0013_registers[0x15] == 0x01);
+    CHECK(wire.size() >= 2 && wire[wire.size()-2].value == 0x2148 && wire.back().value == 0x2148 && wire.back().data[0] == 0 && wire.back().data[1] == 0);
+    // Query 23 manual gain steps.
+    int fc_gains[32] = {}; size_t fc_gain_count = 0;
+    CHECK(esp_rtl_sdr_get_tuner_gains(&h, fc_gains, 32, &fc_gain_count) == ESP_OK);
+    CHECK(fc_gain_count == 23 && fc_gains[0] == -99 && fc_gains[22] == 197);
+    // Tune 100 MHz (VHF) then apply manual gain -99 (code 0x02), verify VHF band bits 0x00 preserved.
+    h.gain_mode = ESP_RTL_SDR_GAIN_MODE_MANUAL;
+    h.gain_tenth_db = -99;
+    wire.clear();
+    CHECK(run_tune(&h, 100000000u) == ESP_OK);
+    CHECK(fc0013_registers[0x07] == 0x3a && fc0013_registers[0x14] == 0x02 && fc0013_registers[0x0d] == 0x09 && fc0013_registers[0x13] == 0x0a);
+    CHECK(fc0013_registers[0x01] == 0x06 && fc0013_registers[0x02] == 0x1b && fc0013_registers[0x03] == 0x1c && fc0013_registers[0x04] == 0x71 && fc0013_registers[0x05] == 0x87 && fc0013_registers[0x06] == 0xaa);
+    // Retune to 433.92 MHz (UHF): reg 0x14 must switch band bits to 0x40 while preserving manual gain 0x02 -> 0x42.
+    CHECK(run_tune(&h, 433920000u) == ESP_OK);
+    CHECK(fc0013_registers[0x07] == 0x2a && fc0013_registers[0x14] == 0x42);
+    CHECK(fc0013_registers[0x01] == 0x09 && fc0013_registers[0x02] == 0x1d && fc0013_registers[0x03] == 0x08 && fc0013_registers[0x04] == 0x88 && fc0013_registers[0x05] == 0x27 && fc0013_registers[0x06] == 0xaa);
+    // All 23 manual gain steps in UHF must preserve 0x40 band bit.
+    for (size_t i = 0; i < fc0013::kGainStepCount; ++i) {
+        int actual = -999;
+        CHECK(apply_gain_records(&h, fc0013::kGainSteps[i].tenth_db, &actual) == ESP_OK);
+        CHECK(actual == fc0013::kGainSteps[i].tenth_db);
+        CHECK(fc0013_registers[0x14] == (0x40u | fc0013::kGainSteps[i].reg14_code));
+    }
+    // AUTO mode clears reg 0x0d bit 3.
+    CHECK(apply_tuner_agc_auto_records(&h) == ESP_OK);
+    CHECK((fc0013_registers[0x0d] & 0x08u) == 0u && fc0013_registers[0x13] == 0x0au);
+    // Tune multi=64 (45 MHz) sets reg 0x11 bit 2, then 80 MHz clears it.
+    CHECK(run_tune(&h, 45000000u) == ESP_OK);
+    CHECK((fc0013_registers[0x11] & 0x04u) == 0x04u);
+    CHECK(run_tune(&h, 80000000u) == ESP_OK);
+    CHECK((fc0013_registers[0x11] & 0x04u) == 0x00u);
+    // Unprogrammable gap (949 MHz) fails closed before touching wire.
+    wire.clear();
+    CHECK(run_tune(&h, 949000000u) == ESP_RTL_SDR_ERR_BAD_FREQ);
+    CHECK(wire.empty());
+    // Hardware offset tuning at 2.048 MS/s shifts LO by -1.7408 MHz.
+    h.e4000_rate_sps = 2048000u;
+    h.e4000_offset_requested = true;
+    CHECK(run_tune(&h, 100000000u) == ESP_OK);
+    CHECK(h.e4000_offset_applied_hz == 1740800u && h.last_lo_hz == 98259200u);
+    // RTL digital AGC includes settle read for FC0013.
+    wire.clear();
+    CHECK(apply_rtl_agc_records(&h, true) == ESP_OK);
+    CHECK(wire.size() == 2 && wire[0].value == 0x1920 && wire[0].data[0] == 0x25 && wire[1].value == 0x0120 && wire[1].index == 0x000a);
+    // Ignored gain write during streaming transitions to FAULT.
+    ignored_fc0013_write = 0x14;
+    fc0013_registers[0x14] = 0x00;
+    h.streaming = true; h.state = ESP_RTL_SDR_STATE_STREAMING;
+    CHECK(run_fc0013_gain(&h, 197, false, nullptr) == ESP_FAIL);
+    CHECK(h.state == ESP_RTL_SDR_STATE_FAULT && !h.streaming);
+    ignored_fc0013_write = -1;
     std::printf("RESULT nooelec_runtime_trace passed=%u failed=0\n", checks);
 }
 '''

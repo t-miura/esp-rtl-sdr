@@ -1,6 +1,7 @@
 #pragma once
 
 #include "esp_rtl_sdr.h"
+#include "fc0013.hpp"
 #include "rtl_control.hpp"
 
 #include <cstdint>
@@ -14,6 +15,7 @@ enum class RtlProfileId : uint8_t {
     NooelecSmartV5 = ESP_RTL_SDR_PROFILE_NOOELEC_SMART_V5,
     BlogV4L = ESP_RTL_SDR_PROFILE_BLOG_V4L,
     E4000 = ESP_RTL_SDR_PROFILE_E4000,
+    Fc0013 = ESP_RTL_SDR_PROFILE_FC0013,
 };
 
 struct RtlProfileProbeResult {
@@ -21,11 +23,20 @@ struct RtlProfileProbeResult {
     uint8_t chip_id = 0;
     bool e4000_completed = false;
     uint8_t e4000_id = 0;
+    bool fc0013_completed = false;
+    uint8_t fc0013_id = 0;
 };
 
 /** Shared Realtek USB identity used by many RTL2832U sticks. */
 constexpr uint16_t kRtlSharedVid = 0x0BDA;
 constexpr uint16_t kRtlSharedPid = 0x2838;
+constexpr uint16_t kRtlGeneric2832Pid = 0x2832;
+
+inline bool rtl_profile_is_probeable_usb_id(uint16_t vid, uint16_t pid)
+{
+    return vid == kRtlSharedVid &&
+           (pid == kRtlSharedPid || pid == kRtlGeneric2832Pid);
+}
 
 constexpr uint16_t kBlogV4TunerI2cValue = 0x0074;     /* R828D */
 constexpr uint16_t kR820T2TunerI2cValue = 0x0034;     /* R820T2 / R860 */
@@ -124,6 +135,10 @@ inline RtlProfileId rtl_profile_select(uint16_t vid, uint16_t pid, const char *m
         v3_probe.e4000_completed && v3_probe.e4000_id == 0x40) {
         return RtlProfileId::E4000;
     }
+    if (rtl_profile_is_probeable_usb_id(vid, pid) &&
+        v3_probe.fc0013_completed && v3_probe.fc0013_id == fc0013::kChipIdValue) {
+        return RtlProfileId::Fc0013;
+    }
     return RtlProfileId::Unknown;
 }
 
@@ -135,6 +150,7 @@ inline const char *rtl_profile_name(RtlProfileId profile)
     case RtlProfileId::BlogV4L: return "blog_v4l_r828s";
     case RtlProfileId::NooelecSmartV5: return "nooelec_smart_v5_r820t2";
     case RtlProfileId::E4000: return "e4000_experimental";
+    case RtlProfileId::Fc0013: return "fc0013";
     default: return "unknown";
     }
 }
@@ -158,6 +174,8 @@ inline uint16_t rtl_profile_tuner_i2c_value(RtlProfileId profile)
         return kBlogV4TunerI2cValue;
     case RtlProfileId::E4000:
         return 0x00c8; // Captured RTL2832U control encoding: 7-bit 0x64 shifted left.
+    case RtlProfileId::Fc0013:
+        return fc0013::kI2cAddress; // Captured RTL2832U control encoding: 7-bit 0x63 shifted left.
     default:
         return 0;
     }
@@ -223,6 +241,14 @@ inline uint32_t rtl_profile_device_capabilities(RtlProfileId profile)
     case RtlProfileId::E4000:
         /* First-party XTR captures cover tuner gain and RTL digital AGC.
          * Bandwidth selection, HF and board controls remain separate. */
+        return common | ESP_RTL_SDR_CAP_STREAM | ESP_RTL_SDR_CAP_RETUNE |
+               ESP_RTL_SDR_CAP_SYNC_READ | ESP_RTL_SDR_CAP_PASSPORT |
+               ESP_RTL_SDR_CAP_OFFSET_TUNING | ESP_RTL_SDR_CAP_GAIN |
+               ESP_RTL_SDR_CAP_GAIN_AUTO | ESP_RTL_SDR_CAP_RTL_AGC;
+    case RtlProfileId::Fc0013:
+        /* First-party DS-DT308SV captures (2026-12-14) cover zero-IF tuning,
+         * 23-step manual gain, tuner AUTO, RTL digital AGC and offset tuning.
+         * Bandwidth, HF upconverter, direct sampling and bias tee are absent. */
         return common | ESP_RTL_SDR_CAP_STREAM | ESP_RTL_SDR_CAP_RETUNE |
                ESP_RTL_SDR_CAP_SYNC_READ | ESP_RTL_SDR_CAP_PASSPORT |
                ESP_RTL_SDR_CAP_OFFSET_TUNING | ESP_RTL_SDR_CAP_GAIN |
@@ -322,8 +348,8 @@ inline uint32_t rtl_profile_v3_direct_nco_word(uint32_t frequency_hz, int32_t pp
 inline bool rtl_profile_allows_init_record(RtlProfileId profile,
                                            const RtlControlRecord &record)
 {
-    // E4000 must never inherit the R828D/R820-family initialization table.
-    if (profile == RtlProfileId::E4000) return false;
+    // E4000 and FC0013 must never inherit the R828D/R820-family initialization table.
+    if (profile == RtlProfileId::E4000 || profile == RtlProfileId::Fc0013) return false;
     if (!rtl_profile_uses_r820t2_i2c_remap(profile)) {
         return true;
     }
@@ -341,6 +367,9 @@ inline bool rtl_profile_supports_rf_hz(RtlProfileId profile, uint32_t frequency_
     }
     if (profile == RtlProfileId::E4000) {
         return frequency_hz >= 64000000u && frequency_hz <= 1700000000u;
+    }
+    if (profile == RtlProfileId::Fc0013) {
+        return fc0013::supports_rf_hz(frequency_hz);
     }
     if (profile == RtlProfileId::Unknown) {
         return false;
@@ -405,8 +434,8 @@ inline double rtl_profile_pll_if_offset_hz(RtlProfileId profile)
     if (profile == RtlProfileId::BlogV3 || profile == RtlProfileId::NooelecSmartV5) {
         return static_cast<double>(kBlogV3DemodIfHz);
     }
-    if (profile == RtlProfileId::E4000) {
-        return 0.0; // E4000 is configured for zero-IF operation.
+    if (profile == RtlProfileId::E4000 || profile == RtlProfileId::Fc0013) {
+        return 0.0; // E4000 and FC0013 are configured for zero-IF operation.
     }
     return kMeasuredV4IfOffsetHz;
 }

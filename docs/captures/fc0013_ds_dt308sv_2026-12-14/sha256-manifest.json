@@ -1,0 +1,64 @@
+{
+  "campaign_date": "2026-12-14",
+  "device": {
+    "model": "ZOX DS-DT308SV",
+    "vid": "0x0bda",
+    "pid": "0x2832",
+    "bcdDevice": "0x0100",
+    "manufacturer": "Generic",
+    "product": "RTL2832U",
+    "serial": "77771111153705700",
+    "tuner_reported": "Fitipower FC0013 (type 3)",
+    "macos_interface": "XHC32",
+    "macos_location_id": "0x20132110"
+  },
+  "reference_library": {
+    "path": "/opt/homebrew/lib/librtlsdr.dylib",
+    "version": "2.0.3 (Homebrew)",
+    "sha256": "6deed1705178496efefdc6a728ca5ff8ef45d32b4872260ce2afbdebf40b0bcd"
+  },
+  "raw_local_pcaps_not_committed": {
+    "01_controls_init_gains_rates.pcapng": {
+      "bytes": 720020,
+      "sha256": "48fac53f9321eab7fa454c0833dc36204af034909aeab7bc7a50a104acf9cc9c"
+    },
+    "02_freq_pll_sweep.pcapng": {
+      "bytes": 1001564,
+      "sha256": "1de6038b14a04cd3f47a11b1b03435f7cca4b07268f93d9b5316e6388253d9fe"
+    },
+    "03_delivery_and_reopen.pcapng": {
+      "bytes": 803280,
+      "sha256": "f9682150fcd525e75b7c55babe9a701393d1ad9cbe125f7ccce550355565e57a"
+    },
+    "04_boundaries_and_vco.pcapng": {
+      "bytes": 2202288,
+      "sha256": "05dbb8bd34831525ae913fc2f87d9175cca110d20b998cc41491729f1aa2d8cf"
+    },
+    "05_edges_and_gain_preserve.pcapng": {
+      "bytes": 365068,
+      "sha256": "aa0de1bfad55be060b867ef87684dbd5fa6b2f30a53893dd97d65d5d2a73a134"
+    }
+  },
+  "committed_files": {
+    "README.md": {
+      "bytes": 6175,
+      "sha256": "1ce7505efb014fa29e19554c8126cdd49a10e11999339a8a702f0d4d80c0789a"
+    },
+    "decode_darwin_ep0.py": {
+      "bytes": 7044,
+      "sha256": "386fb47434f3d04f233911286826a6bb8112154b9ec5ed7e87912e7843219ed0"
+    },
+    "decoded_controls_summary.txt": {
+      "bytes": 15580,
+      "sha256": "4b2596ee7d5b1ed96dfe2d3d924693c44320205d20f44661ee83daacec0a1c74"
+    },
+    "pc_boundaries.py": {
+      "bytes": 3152,
+      "sha256": "5a0aa60d94085a3ba1d15cce667ee4200bdee3568fa1b4df47bac2aa46b9b56a"
+    },
+    "pc_capture.py": {
+      "bytes": 17007,
+      "sha256": "bc4b98f122e98f9e029c64bdb5f3b5da63115a4c7f240390ecf9552271df6d04"
+    }
+  }
+}

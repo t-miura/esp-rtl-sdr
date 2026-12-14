@@ -4,6 +4,7 @@
  */
 #include "esp_rtl_sdr.h"
 #include "e4000.hpp"
+#include "fc0013.hpp"
 #include "gain_r820t2.hpp"
 #include "measured_gain_bias_v4.hpp"
 #include "measured_v4l_frontend.hpp"
@@ -1000,6 +1001,193 @@ static void test_e4000_gain_policy()
     EXPECT_EQ_U(e4000::nearest_gain_index(3),1);
 }
 
+static void test_fc0013_profile_and_detection(void)
+{
+    /* Fail-closed: bare 0bda:2832 Generic/RTL2832U must never match by descriptor alone. */
+    EXPECT_EQ_U((unsigned)rtl_profile_from_descriptors(0x0BDA, 0x2832, "Generic", "RTL2832U"),
+                (unsigned)RtlProfileId::Unknown);
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U", {}),
+                (unsigned)RtlProfileId::Unknown);
+    EXPECT_TRUE(rtl_profile_is_probeable_usb_id(0x0BDA, 0x2838));
+    EXPECT_TRUE(rtl_profile_is_probeable_usb_id(0x0BDA, 0x2832));
+    EXPECT_TRUE(!rtl_profile_is_probeable_usb_id(0x1234, 0x2832));
+    EXPECT_TRUE(!rtl_profile_is_probeable_usb_id(0x0BDA, 0x2839));
+
+    /* Completed FC0013 chip-id read (0xA3) selects Fc0013 on 0bda:2832 and ambiguous 0bda:2838. */
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U",
+                                             {false, 0x00, false, 0x00, true, 0xa3}),
+                (unsigned)RtlProfileId::Fc0013);
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2838, "Generic", "RTL2832U",
+                                             {false, 0x00, false, 0x00, true, 0xa3}),
+                (unsigned)RtlProfileId::Fc0013);
+    /* Wrong chip-id or incomplete probe must stay Unknown. */
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U",
+                                             {false, 0x00, false, 0x00, false, 0xa3}),
+                (unsigned)RtlProfileId::Unknown);
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U",
+                                             {false, 0x00, false, 0x00, true, 0x00}),
+                (unsigned)RtlProfileId::Unknown);
+    /* Unmeasured R820T2/E4000 probes on 0bda:2832 stay Unknown. */
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U",
+                                             {true, 0x96, false, 0x00, false, 0x00}),
+                (unsigned)RtlProfileId::Unknown);
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2832, "Generic", "RTL2832U",
+                                             {false, 0x00, true, 0x40, false, 0x00}),
+                (unsigned)RtlProfileId::Unknown);
+    /* Explicit descriptors on 0bda:2838 always win over probe data. */
+    EXPECT_EQ_U((unsigned)rtl_profile_select(0x0BDA, 0x2838, "RTLSDRBlog", "Blog V4",
+                                             {false, 0x00, false, 0x00, true, 0xa3}),
+                (unsigned)RtlProfileId::BlogV4);
+
+    EXPECT_TRUE(std::strcmp(rtl_profile_name(RtlProfileId::Fc0013), "fc0013") == 0);
+    EXPECT_EQ_U(rtl_profile_tuner_i2c_value(RtlProfileId::Fc0013), 0x00c6u);
+    EXPECT_TRUE(!rtl_profile_allows_init_record(RtlProfileId::Fc0013, kRtlInitTransfers[0]));
+    EXPECT_TRUE(rtl_profile_pll_if_offset_hz(RtlProfileId::Fc0013) == 0.0);
+    EXPECT_EQ_U(rtl_profile_demod_if_restore_hz(RtlProfileId::Fc0013), 0u);
+    EXPECT_TRUE(!rtl_profile_uses_r820t2_i2c_remap(RtlProfileId::Fc0013));
+    EXPECT_TRUE(!rtl_profile_uses_v4_hf_routing(RtlProfileId::Fc0013));
+    EXPECT_TRUE(!rtl_profile_uses_v3_direct_sampling(RtlProfileId::Fc0013, 10000000u));
+
+    const uint32_t caps = rtl_profile_device_capabilities(RtlProfileId::Fc0013);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_STREAM) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_RETUNE) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_GAIN) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_GAIN_AUTO) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_RTL_AGC) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_OFFSET_TUNING) != 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_BIAS_TEE) == 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_DIRECT_SAMPLING) == 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_HF_UPCONVERTER) == 0);
+    EXPECT_TRUE((caps & ESP_RTL_SDR_CAP_TUNER_BANDWIDTH) == 0);
+}
+
+static void test_fc0013_pll_and_offset_policy(void)
+{
+    /* Captured DS-DT308SV XHC32 points spanning all 11 dividers, VCO threshold,
+     * VHF tracking filter steps, VHF/UHF boundary, and fine fractional steps. */
+    struct CapturedCase {
+        uint32_t freq_hz;
+        uint8_t multi, r01, r02, r03, r04, r05, r06, r07_b4, r11_b2, r14_hi, r1d;
+        bool lock_range;
+    };
+    const CapturedCase cases[] = {
+        {22000000u,  96, 0x03, 0x12, 0xd5, 0x55, 0x87, 0xa0, 0x10, 0x00, 0x00, 0x1c, false},
+        {23000000u,  96, 0x09, 0x12, 0x2a, 0xaa, 0x87, 0xa0, 0x10, 0x00, 0x00, 0x1c, true},
+        {35000000u,  96, 0x09, 0x1c, 0x2a, 0xaa, 0x87, 0xa8, 0x10, 0x00, 0x00, 0x1c, true},
+        {37500000u,  64, 0x07, 0x14, 0xd5, 0x55, 0x07, 0xa2, 0x10, 0x04, 0x00, 0x1c, true},
+        {50000000u,  64, 0x06, 0x1b, 0x1c, 0x71, 0x07, 0xaa, 0x10, 0x04, 0x00, 0x1c, true},
+        {60000000u,  48, 0x08, 0x18, 0x00, 0x00, 0x47, 0xa0, 0x10, 0x00, 0x00, 0x1c, true},
+        {80000000u,  32, 0x02, 0x16, 0xe3, 0x8e, 0x87, 0xa2, 0x10, 0x00, 0x00, 0x1c, true},
+        {80001000u,  32, 0x02, 0x16, 0xe3, 0xd7, 0x87, 0xa2, 0x10, 0x00, 0x00, 0x1c, true},
+        {80100000u,  32, 0x02, 0x16, 0x00, 0x00, 0x87, 0xa2, 0x10, 0x00, 0x00, 0x1c, true},
+        {100000000u, 32, 0x06, 0x1b, 0x1c, 0x71, 0x87, 0xaa, 0x10, 0x00, 0x00, 0x1c, true},
+        {145000000u, 24, 0x02, 0x1e, 0xd5, 0x55, 0x27, 0xa8, 0x10, 0x00, 0x00, 0x1c, true},
+        {177500000u, 16, 0x05, 0x18, 0x1c, 0x71, 0x47, 0xa2, 0x10, 0x00, 0x00, 0x1c, true},
+        {177600000u, 16, 0x05, 0x18, 0x2a, 0xaa, 0x47, 0xa2, 0x10, 0x00, 0x00, 0x18, true},
+        {184600000u, 16, 0x05, 0x19, 0x0e, 0x38, 0x47, 0xa2, 0x10, 0x00, 0x00, 0x14, true},
+        {191600000u, 16, 0x05, 0x1a, 0xf1, 0xc7, 0x47, 0xaa, 0x10, 0x00, 0x00, 0x10, true},
+        {198600000u, 16, 0x05, 0x1b, 0xd5, 0x55, 0x47, 0xaa, 0x10, 0x00, 0x00, 0x0c, true},
+        {205600000u, 16, 0x04, 0x1c, 0x38, 0xe3, 0x47, 0xaa, 0x10, 0x00, 0x00, 0x08, true},
+        {219600000u, 16, 0x04, 0x1e, 0x00, 0x00, 0x47, 0xaa, 0x10, 0x00, 0x00, 0x04, true},
+        {250000000u, 12, 0x08, 0x19, 0x2a, 0xaa, 0x17, 0xa0, 0x10, 0x00, 0x00, 0x04, true},
+        {299999000u,  8, 0x07, 0x14, 0xd5, 0x43, 0x27, 0xa2, 0x10, 0x00, 0x00, 0x04, true},
+        {300000000u,  8, 0x07, 0x14, 0xd5, 0x55, 0x27, 0xa2, 0x00, 0x00, 0x40, 0x1c, true},
+        {382400000u,  8, 0x04, 0x1a, 0x38, 0xe3, 0x27, 0xa2, 0x00, 0x00, 0x40, 0x1c, true},
+        {382500000u,  8, 0x05, 0x1a, 0xc0, 0x00, 0x27, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+        {433920000u,  8, 0x09, 0x1d, 0x08, 0x88, 0x27, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+        {500000000u,  6, 0x08, 0x19, 0x2a, 0xaa, 0x0f, 0xa0, 0x00, 0x00, 0x40, 0x1c, true},
+        {764900000u,  4, 0x04, 0x1a, 0x3c, 0x71, 0x17, 0xa2, 0x00, 0x00, 0x40, 0x1c, true},
+        {765000000u,  4, 0x05, 0x1a, 0xc0, 0x00, 0x17, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+        {948500000u,  4, 0x0f, 0x1f, 0x3c, 0x71, 0x17, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+        {950000000u,  2, 0x04, 0x10, 0xf8, 0xe3, 0x0f, 0xa2, 0x00, 0x00, 0x40, 0x1c, false},
+        {1090000000u, 2, 0x07, 0x12, 0x31, 0xc7, 0x0f, 0xa2, 0x00, 0x00, 0x40, 0x1c, false},
+        {1102000000u, 2, 0x09, 0x12, 0x07, 0x1c, 0x0f, 0xa2, 0x00, 0x00, 0x40, 0x1c, true},
+        {1600000000u, 2, 0x06, 0x1b, 0x1c, 0x71, 0x0f, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+        {1750000000u, 2, 0x03, 0x1e, 0x07, 0x1c, 0x0f, 0xaa, 0x00, 0x00, 0x40, 0x1c, true},
+    };
+    for (const auto &c : cases) {
+        fc0013::PllPlan p{};
+        EXPECT_TRUE(fc0013::make_pll_plan(c.freq_hz, fc0013::kReferenceXtalHz, &p));
+        EXPECT_TRUE(p.valid);
+        EXPECT_EQ_U(p.multi, c.multi);
+        EXPECT_EQ_U(p.reg01_am, c.r01);
+        EXPECT_EQ_U(p.reg02_pm, c.r02);
+        EXPECT_EQ_U(p.reg03_xin_hi, c.r03);
+        EXPECT_EQ_U(p.reg04_xin_lo, c.r04);
+        EXPECT_EQ_U(p.reg05, c.r05);
+        EXPECT_EQ_U(p.reg06, c.r06);
+        EXPECT_EQ_U(p.reg07_bit4, c.r07_b4);
+        EXPECT_EQ_U(p.reg11_bit2, c.r11_b2);
+        EXPECT_EQ_U(p.reg14_band_bits, c.r14_hi);
+        EXPECT_EQ_U(p.reg1d_filter, c.r1d);
+        EXPECT_TRUE(p.vco_in_lock_range == c.lock_range);
+    }
+
+    /* RF range & unprogrammable 948.6..949.999 MHz PLL gap fail closed. */
+    EXPECT_TRUE(!rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 21999999u));
+    EXPECT_TRUE(rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 22000000u));
+    EXPECT_TRUE(rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 948500000u));
+    EXPECT_TRUE(!rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 948600000u));
+    EXPECT_TRUE(!rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 949000000u));
+    EXPECT_TRUE(!rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 949999000u));
+    EXPECT_TRUE(rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 950000000u));
+    EXPECT_TRUE(rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 1766000000u));
+    EXPECT_TRUE(!rtl_profile_supports_rf_hz(RtlProfileId::Fc0013, 1766000001u));
+
+    EXPECT_TRUE(!fc0013::allows_sample_rate_record(kRtlSampleRateFirst, kRtlSampleRateFirst));
+    EXPECT_TRUE(!fc0013::allows_sample_rate_record(kRtlSampleRateFirst + 1, kRtlSampleRateFirst));
+    EXPECT_TRUE(fc0013::allows_sample_rate_record(kRtlSampleRateFirst + 2, kRtlSampleRateFirst));
+
+    /* Captured hardware offset tuning across 5 sample rates. */
+    struct OffsetCase { uint32_t rate, offset, nco; };
+    const OffsetCase offsets[] = {
+        {250000u,  212500u,  0x3f871du},
+        {1024000u, 870400u,  0x3e10d7u},
+        {2048000u, 1740800u, 0x3c21aeu},
+        {2400000u, 2040000u, 0x3b7778u},
+        {3200000u, 2720000u, 0x39f4a0u},
+    };
+    for (const auto &c : offsets) {
+        fc0013::OffsetPlan op{};
+        EXPECT_TRUE(fc0013::make_offset_plan(100000000u, c.rate, true, &op));
+        EXPECT_EQ_U(op.offset_hz, c.offset);
+        EXPECT_EQ_U(op.tuner_hz, 100000000u - c.offset);
+        EXPECT_EQ_U(op.nco_word, c.nco);
+    }
+    /* Lower-edge and PLL-gap suspension keeps valid RF tunable. */
+    fc0013::OffsetPlan op{};
+    EXPECT_TRUE(fc0013::make_offset_plan(22000000u, 2400000u, true, &op));
+    EXPECT_EQ_U(op.offset_hz, 0u);
+    EXPECT_EQ_U(op.tuner_hz, 22000000u);
+    EXPECT_TRUE(fc0013::make_offset_plan(950500000u, 2048000u, true, &op));
+    EXPECT_EQ_U(op.offset_hz, 0u);
+    EXPECT_EQ_U(op.tuner_hz, 950500000u);
+    EXPECT_TRUE(!fc0013::make_offset_plan(949000000u, 2048000u, true, &op));
+}
+
+static void test_fc0013_gain_policy(void)
+{
+    const int expected_gains[] = {
+        -99, -73, -65, -63, -60, -58, -54, 58, 61, 63, 65, 67,
+        68, 70, 71, 179, 181, 182, 184, 186, 188, 191, 197,
+    };
+    const uint8_t expected_codes[] = {
+        0x02, 0x03, 0x05, 0x04, 0x07, 0x01, 0x06, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b,
+        0x0a, 0x09, 0x08, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10,
+    };
+    EXPECT_EQ_U(fc0013::kGainStepCount, 23u);
+    for (size_t i = 0; i < 23; ++i) {
+        const size_t idx = fc0013::nearest_gain_index(expected_gains[i]);
+        EXPECT_EQ_U(idx, i);
+        EXPECT_TRUE(fc0013::kGainSteps[idx].tenth_db == expected_gains[i]);
+        EXPECT_EQ_U(fc0013::kGainSteps[idx].reg14_code, expected_codes[i]);
+    }
+    EXPECT_EQ_U(fc0013::nearest_gain_index(-500), 0u);
+    EXPECT_EQ_U(fc0013::nearest_gain_index(500), 22u);
+    EXPECT_EQ_U(fc0013::nearest_gain_index(0), 6u); /* -54 is closer to 0 than +58 */
+    EXPECT_EQ_U(fc0013::nearest_gain_index(10), 7u); /* +58 is closer to +10 than -54 */
+}
+
 int main(void)
 {
     test_detection_matrix();
@@ -1021,6 +1209,9 @@ int main(void)
     test_e4000_pll_policy();
     test_e4000_offset_policy();
     test_e4000_gain_policy();
+    test_fc0013_profile_and_detection();
+    test_fc0013_pll_and_offset_policy();
+    test_fc0013_gain_policy();
     std::printf("RESULT profiles passed=%d failed=%d\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;
 }
